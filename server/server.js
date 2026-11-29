@@ -4,6 +4,7 @@ import cors from 'cors';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
+import { clean } from './aliases.js';
 
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const app = express();
@@ -78,6 +79,32 @@ app.get('/api/seniors/options', auth, async (req, res) => {
   const b = await db.query(`SELECT DISTINCT batch FROM seniors WHERE mentoring<>'No' AND batch<>'' ORDER BY batch`);
   const d = await db.query(`SELECT DISTINCT premba_domain FROM seniors WHERE mentoring<>'No' AND premba_domain<>'' ORDER BY 1`);
   res.json({ batches: b.rows.map((r) => r.batch), domains: d.rows.map((r) => r.premba_domain) });
+});
+
+// RECOMMENDED SENIORS for the logged-in junior (simple overlap scoring)
+app.get('/api/seniors/recommended', auth, async (req, res) => {
+  const p = (await db.query('SELECT target_companies, preferred_roles FROM profiles WHERE user_id=$1', [req.user.id])).rows[0] || {};
+  const targets = (p.target_companies || []).map((c) => clean(c).toLowerCase());
+  const roles = (p.preferred_roles || []).map((r) => r.toLowerCase());
+  if (!targets.length && !roles.length) return res.json({ empty: true, rows: [] });
+  const { rows } = await db.query(
+    `SELECT id,name,batch,premba_domain,premba_company,premba_years,intern_company,intern_role,mentoring,linkedin_url
+     FROM seniors WHERE mentoring <> 'No'`);
+  const scored = rows.map((s) => {
+    let score = 0; const why = [];
+    if (s.intern_company && targets.includes(s.intern_company.toLowerCase())) {
+      score += 3; why.push(`Interned at ${s.intern_company}, one of your target companies`);
+    }
+    const role = (s.intern_role || '').toLowerCase();
+    const hit = roles.find((r) => role && (role.includes(r) || r.includes(role)));
+    if (hit) { score += 2; why.push(`Internship role (${s.intern_role}) matches your interest in ${hit}`); }
+    if (s.premba_company && targets.includes(s.premba_company.toLowerCase())) {
+      score += 1; why.push(`Worked at ${s.premba_company} before the MBA`);
+    }
+    return { ...s, score, why };
+  }).filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 6);
+  res.json({ empty: false, rows: scored });
 });
 
 // SEARCH SENIORS (seniors who said "No" to mentoring are never shown)

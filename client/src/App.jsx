@@ -65,6 +65,8 @@ function Seniors() {
   const [rows, setRows] = useState([]);
   const [err, setErr] = useState('');
   useEffect(() => { call('/seniors/options').then(setOpts).catch(() => {}); }, []);
+  const [rec, setRec] = useState(null);
+  useEffect(() => { call('/seniors/recommended').then(setRec).catch(() => {}); }, []);
   useEffect(() => {
     const t = setTimeout(() => {   // wait 300ms after typing stops
       call('/seniors?' + new URLSearchParams(f)).then((d) => { setRows(d); setErr(''); }).catch((e) => setErr(e.message));
@@ -76,6 +78,22 @@ function Seniors() {
 
   return (
     <div>
+      {rec && (
+        <div style={{ background: '#f3f7fc', border: '1px solid #c5d5ea', borderRadius: 8, padding: 14, marginBottom: 20 }}>
+          <h2 style={{ marginTop: 0 }}>Recommended for you</h2>
+          {rec.empty && <p style={{ margin: 0 }}>Add your target companies and preferred roles in <b>My profile</b> to get recommendations.</p>}
+          {!rec.empty && rec.rows.length === 0 && <p style={{ margin: 0 }}>No seniors match your targets yet. Try broader roles or more companies.</p>}
+          <div style={{ display: 'grid', gap: 10 }}>
+            {rec.rows.map((s) => (
+              <div key={s.id} style={{ background: '#fff', border: '1px solid #ccc', borderRadius: 8, padding: 12 }}>
+                <strong>{s.name}</strong> <span style={{ color: '#666' }}>{s.batch}</span>
+                <ul style={{ margin: '6px 0', paddingLeft: 20, color: '#2a7a2a' }}>{s.why.map((w) => <li key={w}>{w}</li>)}</ul>
+                {s.linkedin_url && <a href={url(s.linkedin_url)} target="_blank" rel="noreferrer">Connect on LinkedIn</a>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <h2>Find seniors</h2>
       <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}>
         <input style={input} placeholder="Search name, company, role" onChange={set('q')} />

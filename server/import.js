@@ -5,12 +5,7 @@ import fs from 'fs';
 import pg from 'pg';
 import { parse } from 'csv-parse/sync';
 
-// Different spellings -> one name. Add more as you spot them.
-const ALIASES = { amex: 'American Express', 'american express': 'American Express',
-  'p&g': 'P&G', 'procter & gamble': 'P&G', 'procter and gamble': 'P&G',
-  hul: 'HUL', 'hindustan unilever': 'HUL', itc: 'ITC', 'itc ltd': 'ITC',
-  jpmc: 'JP Morgan', 'jp morgan chase': 'JP Morgan', jpmorgan: 'JP Morgan' };
-const clean = (s) => { const t = (s || '').trim(); return ALIASES[t.toLowerCase()] || t; };
+import { clean } from './aliases.js';
 
 const file = process.argv[2];
 if (!file) { console.log('Give the CSV path.'); process.exit(1); }
