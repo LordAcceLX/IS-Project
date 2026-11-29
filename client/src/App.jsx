@@ -13,10 +13,10 @@ const call = async (path, method = 'GET', body) => {
 };
 const list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
-const page = { maxWidth: 720, margin: '0 auto', padding: 24, fontFamily: 'system-ui' };
-const box = { maxWidth: 440, margin: '40px auto', padding: 24, fontFamily: 'system-ui', display: 'grid', gap: 10 };
-const input = { padding: 10, fontSize: 15, border: '1px solid #aaa', borderRadius: 6, boxSizing: 'border-box' };
-const btn = { padding: 10, fontSize: 15, border: 0, borderRadius: 6, background: '#1f3a5f', color: '#fff', cursor: 'pointer' };
+const page = { maxWidth: 720, margin: '0 auto', padding: 16, fontFamily: 'system-ui' };
+const box = { maxWidth: 440, margin: '24px auto', padding: 16, fontFamily: 'system-ui', display: 'grid', gap: 10 };
+const input = { padding: 10, fontSize: 16, minHeight: 44, border: '1px solid #aaa', borderRadius: 6, boxSizing: 'border-box' };
+const btn = { padding: 10, fontSize: 16, minHeight: 44, border: 0, borderRadius: 6, background: '#1f3a5f', color: '#fff', cursor: 'pointer' };
 const link = { ...btn, background: 'none', color: '#1f3a5f' };
 
 function AuthForm({ onDone }) {
@@ -85,10 +85,10 @@ function Seniors() {
           {!rec.empty && rec.rows.length === 0 && <p style={{ margin: 0 }}>No seniors match your targets yet. Try broader roles or more companies.</p>}
           <div style={{ display: 'grid', gap: 10 }}>
             {rec.rows.map((s) => (
-              <div key={s.id} style={{ background: '#fff', border: '1px solid #ccc', borderRadius: 8, padding: 12 }}>
+              <div key={s.id} style={{ background: '#fff', border: '1px solid #ccc', borderRadius: 8, padding: 12, overflowWrap: 'anywhere' }}>
                 <strong>{s.name}</strong> <span style={{ color: '#666' }}>{s.batch}</span>
                 <ul style={{ margin: '6px 0', paddingLeft: 20, color: '#2a7a2a' }}>{s.why.map((w) => <li key={w}>{w}</li>)}</ul>
-                {s.linkedin_url && <a href={url(s.linkedin_url)} target="_blank" rel="noreferrer">Connect on LinkedIn</a>}
+                {s.linkedin_url && <a href={url(s.linkedin_url)} target="_blank" rel="noreferrer" style={{ display: 'inline-block', padding: '10px 0' }}>Connect on LinkedIn</a>}
               </div>
             ))}
           </div>
@@ -110,7 +110,7 @@ function Seniors() {
       <p style={{ color: '#666' }}>{rows.length} senior{rows.length === 1 ? '' : 's'} found</p>
       <div style={{ display: 'grid', gap: 12 }}>
         {rows.map((s) => (
-          <div key={s.id} style={{ border: '1px solid #ccc', borderRadius: 8, padding: 14 }}>
+          <div key={s.id} style={{ border: '1px solid #ccc', borderRadius: 8, padding: 14, overflowWrap: 'anywhere' }}>
             <strong style={{ fontSize: 17 }}>{s.name}</strong> <span style={{ color: '#666' }}>{s.batch}</span>
             {s.mentoring === 'Maybe' && <span style={{ color: '#a56a00', marginLeft: 8 }}>Availability varies</span>}
             <div>Summer internship: {s.intern_company || '-'}{s.intern_role && ` (${s.intern_role})`}</div>
@@ -118,7 +118,7 @@ function Seniors() {
               Before MBA: {s.premba_company ? `${s.premba_company}, ` : ''}{s.premba_domain || '-'}
               {Number(s.premba_years) > 0 && ` · ${Number(s.premba_years)} yrs`}
             </div>
-            {s.linkedin_url && <a href={url(s.linkedin_url)} target="_blank" rel="noreferrer">Connect on LinkedIn</a>}
+            {s.linkedin_url && <a href={url(s.linkedin_url)} target="_blank" rel="noreferrer" style={{ display: 'inline-block', padding: '10px 0' }}>Connect on LinkedIn</a>}
           </div>
         ))}
       </div>
@@ -179,7 +179,7 @@ function Cases() {
   return (
     <div>
       <h2>Case competition winners</h2>
-      <div style={{ display: 'grid', gap: 8, gridTemplateColumns: '2fr 1fr' }}>
+      <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}>
         <input style={input} placeholder="Search competition, organiser or team member" onChange={(e) => setF({ ...f, q: e.target.value })} />
         <select style={input} onChange={(e) => setF({ ...f, year: e.target.value })}>
           <option value="">All years</option>{years.map((y) => <option key={y}>{y}</option>)}
@@ -188,13 +188,13 @@ function Cases() {
       <p style={{ color: '#666' }}>{rows.length} result{rows.length === 1 ? '' : 's'}</p>
       <div style={{ display: 'grid', gap: 12 }}>
         {rows.map((c) => (
-          <div key={c.id} style={{ border: '1px solid #ccc', borderRadius: 8, padding: 14 }}>
+          <div key={c.id} style={{ border: '1px solid #ccc', borderRadius: 8, padding: 14, overflowWrap: 'anywhere' }}>
             <strong style={{ fontSize: 17 }}>{c.competition}</strong> <span style={{ color: '#666' }}>{c.year}</span>
             {c.position && <span style={{ color: '#2a7a2a', marginLeft: 8 }}>{c.position}</span>}
             {c.organiser && <div style={{ color: '#444' }}>Organised by {c.organiser}</div>}
             {c.team_members && <div>Team: {c.team_members}</div>}
             {c.approach && <div style={{ color: '#444', marginTop: 4 }}>{c.approach}</div>}
-            {c.link && <a href={url(c.link)} target="_blank" rel="noreferrer">View deck / post</a>}
+            {c.link && <a href={url(c.link)} target="_blank" rel="noreferrer" style={{ display: 'inline-block', padding: '10px 0' }}>View deck / post</a>}
           </div>
         ))}
       </div>
@@ -209,7 +209,7 @@ export default function App() {
   if (!loggedIn) return <AuthForm onDone={() => setLoggedIn(true)} />;
   return (
     <div style={page}>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
         <button style={tab === 'find' ? btn : { ...btn, background: '#999' }} onClick={() => setTab('find')}>Find seniors</button>
         <button style={tab === 'me' ? btn : { ...btn, background: '#999' }} onClick={() => setTab('me')}>My profile</button>
         <button style={tab === 'cases' ? btn : { ...btn, background: '#999' }} onClick={() => setTab('cases')}>Case winners</button>
