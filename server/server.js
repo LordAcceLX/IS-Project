@@ -4,9 +4,11 @@ import cors from 'cors';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { clean } from './aliases.js';
 
-const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
 const app = express();
 app.use(cors(), express.json());
 
@@ -140,4 +142,9 @@ app.get('/api/cases', auth, async (req, res) => {
   res.json(rows);
 });
 
-app.listen(4000, () => console.log('API running on http://localhost:4000'));
+// Serve the built React app (used when deployed)
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+app.use(express.static(path.join(__dirname, '../client/dist')));
+
+const PORT = process.env.PORT || 4000;
+app.listen(PORT, () => console.log(`API running on port ${PORT}`));

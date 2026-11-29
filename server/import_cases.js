@@ -10,7 +10,7 @@ if (!file) { console.log('Give the CSV path.'); process.exit(1); }
 const rows = parse(fs.readFileSync(file, 'utf8'), { columns: true, skip_empty_lines: true, bom: true });
 const get = (r, start) => (r[Object.keys(r).find((k) => k.trim().toLowerCase().startsWith(start.toLowerCase()))] || '').trim();
 
-const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
 await db.query('TRUNCATE case_wins RESTART IDENTITY');
 let n = 0;
 for (const r of rows) {

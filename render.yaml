@@ -1,0 +1,22 @@
+databases:
+  - name: seniorconnect-db
+    plan: free
+
+services:
+  - type: web
+    name: senior-connect
+    runtime: node
+    plan: free
+    buildCommand: npm --prefix client install --include=dev && npm --prefix client run build && npm --prefix server install
+    startCommand: node server/server.js
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DATABASE_URL
+        fromDatabase:
+          name: seniorconnect-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ALLOWED_DOMAIN
+        sync: false

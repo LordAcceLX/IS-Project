@@ -13,7 +13,7 @@ const rows = parse(fs.readFileSync(file, 'utf8'), { columns: true, skip_empty_li
 // Finds a column by the start of its question text, so small wording changes don't break it
 const get = (r, start) => r[Object.keys(r).find((k) => k.trim().toLowerCase().startsWith(start.toLowerCase()))] || '';
 
-const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
 await db.query('TRUNCATE seniors RESTART IDENTITY');
 let n = 0;
 for (const r of rows) {

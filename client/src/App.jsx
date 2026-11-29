@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 
-const API = 'http://localhost:4000/api';
+const API = import.meta.env.DEV ? 'http://localhost:4000/api' : '/api';
 const call = async (path, method = 'GET', body) => {
   const r = await fetch(API + path, {
     method,
