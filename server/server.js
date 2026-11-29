@@ -9,32 +9,26 @@ const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const app = express();
 app.use(cors(), express.json());
 
-const sign = (u) => jwt.sign({ id: u.id, role: u.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
-
-// Middleware: reads the token and works out who is calling
+const sign = (u) => jwt.sign({ id: u.id }, process.env.JWT_SECRET, { expiresIn: '7d' });
 const auth = (req, res, next) => {
   try {
-    const token = (req.headers.authorization || '').replace('Bearer ', '');
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = jwt.verify((req.headers.authorization || '').replace('Bearer ', ''), process.env.JWT_SECRET);
     next();
   } catch { res.status(401).json({ error: 'Please log in again.' }); }
 };
 
-// SIGN UP
+// SIGN UP (juniors only)
 app.post('/api/register', async (req, res) => {
-  const { name, email, password, role, batch } = req.body;
-  if (!name || !email || !password || !['junior', 'senior'].includes(role))
-    return res.status(400).json({ error: 'Fill in all fields.' });
+  const { name, email, password, batch } = req.body;
+  if (!name || !email || !password) return res.status(400).json({ error: 'Fill in all fields.' });
   if (!email.endsWith('@' + process.env.ALLOWED_DOMAIN))
     return res.status(400).json({ error: `Use your @${process.env.ALLOWED_DOMAIN} email.` });
-  if (password.length < 8)
-    return res.status(400).json({ error: 'Password needs 8+ characters.' });
+  if (password.length < 8) return res.status(400).json({ error: 'Password needs 8+ characters.' });
   try {
-    const hash = await bcrypt.hash(password, 10);   // never store plain passwords
+    const hash = await bcrypt.hash(password, 10);
     const { rows } = await db.query(
-      `INSERT INTO users (name,email,password_hash,role,batch)
-       VALUES ($1,$2,$3,$4,$5) RETURNING id,name,role`,
-      [name, email.toLowerCase(), hash, role, batch]);
+      `INSERT INTO users (name,email,password_hash,role,batch) VALUES ($1,$2,$3,'junior',$4) RETURNING id,name`,
+      [name, email.toLowerCase(), hash, batch]);
     await db.query('INSERT INTO profiles (user_id) VALUES ($1)', [rows[0].id]);
     res.json({ token: sign(rows[0]), user: rows[0] });
   } catch (e) {
@@ -50,10 +44,10 @@ app.post('/api/login', async (req, res) => {
   const u = rows[0];
   if (!u || !(await bcrypt.compare(password || '', u.password_hash)))
     return res.status(401).json({ error: 'Wrong email or password.' });
-  res.json({ token: sign(u), user: { id: u.id, name: u.name, role: u.role } });
+  res.json({ token: sign(u), user: { id: u.id, name: u.name } });
 });
 
-// GET MY PROFILE
+// MY PROFILE
 app.get('/api/profile', auth, async (req, res) => {
   const id = req.user.id;
   const u = await db.query('SELECT name,email,role,batch FROM users WHERE id=$1', [id]);
@@ -62,7 +56,6 @@ app.get('/api/profile', auth, async (req, res) => {
   res.json({ ...u.rows[0], ...p.rows[0], experiences: x.rows });
 });
 
-// SAVE MY PROFILE (all-or-nothing using a transaction)
 app.put('/api/profile', auth, async (req, res) => {
   const { target_companies = [], preferred_roles = [], skills = [], bio = '', experiences = [] } = req.body;
   const id = req.user.id, c = await db.connect();
@@ -78,6 +71,46 @@ app.put('/api/profile', auth, async (req, res) => {
     res.json({ ok: true });
   } catch { await c.query('ROLLBACK'); res.status(500).json({ error: 'Could not save.' }); }
   finally { c.release(); }
+});
+
+// DROPDOWN OPTIONS for the filters
+app.get('/api/seniors/options', auth, async (req, res) => {
+  const b = await db.query(`SELECT DISTINCT batch FROM seniors WHERE mentoring<>'No' AND batch<>'' ORDER BY batch`);
+  const d = await db.query(`SELECT DISTINCT premba_domain FROM seniors WHERE mentoring<>'No' AND premba_domain<>'' ORDER BY 1`);
+  res.json({ batches: b.rows.map((r) => r.batch), domains: d.rows.map((r) => r.premba_domain) });
+});
+
+// SEARCH SENIORS (seniors who said "No" to mentoring are never shown)
+app.get('/api/seniors', auth, async (req, res) => {
+  const { q = '', batch = '', domain = '', company = '', role = '' } = req.query;
+  const like = (s) => `%${s}%`;
+  const { rows } = await db.query(
+    `SELECT id,name,batch,premba_domain,premba_company,premba_years,intern_company,intern_role,mentoring,linkedin_url
+     FROM seniors
+     WHERE mentoring <> 'No'
+       AND ($1 = '' OR batch = $1)
+       AND ($2 = '' OR premba_domain = $2)
+       AND ($3 = '' OR intern_company ILIKE $4 OR premba_company ILIKE $4)
+       AND ($5 = '' OR intern_role ILIKE $6)
+       AND ($7 = '' OR name ILIKE $8 OR intern_company ILIKE $8 OR intern_role ILIKE $8 OR premba_company ILIKE $8)
+     ORDER BY name`,
+    [batch, domain, company, like(company), role, like(role), q, like(q)]);
+  res.json(rows);
+});
+
+// CASE COMPETITION WINNERS
+app.get('/api/cases/options', auth, async (req, res) => {
+  const y = await db.query('SELECT DISTINCT year FROM case_wins WHERE year IS NOT NULL ORDER BY year DESC');
+  res.json({ years: y.rows.map((r) => r.year) });
+});
+app.get('/api/cases', auth, async (req, res) => {
+  const { q = '', year = '' } = req.query;
+  const { rows } = await db.query(
+    `SELECT * FROM case_wins
+     WHERE ($1 = '' OR year::text = $1)
+       AND ($2 = '' OR competition ILIKE $3 OR organiser ILIKE $3 OR team_members ILIKE $3)
+     ORDER BY year DESC NULLS LAST, competition`, [year, q, `%${q}%`]);
+  res.json(rows);
 });
 
 app.listen(4000, () => console.log('API running on http://localhost:4000'));
