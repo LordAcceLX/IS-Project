@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import 'express-async-errors';
 import cors from 'cors';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
@@ -7,6 +8,8 @@ import pg from 'pg';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { clean } from './aliases.js';
+import { SCHEMA } from './schema.js';
+import { importSeniors, importCases } from './importers.js';
 
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
 const app = express();
@@ -142,9 +145,22 @@ app.get('/api/cases', auth, async (req, res) => {
   res.json(rows);
 });
 
+// ADMIN: upload a new CSV from your laptop over HTTPS (needs the ADMIN_KEY)
+const admin = (req, res, next) =>
+  process.env.ADMIN_KEY && req.headers['x-admin-key'] === process.env.ADMIN_KEY
+    ? next() : res.status(403).json({ error: 'Forbidden' });
+app.post('/api/admin/import/seniors', admin, express.text({ type: '*/*', limit: '5mb' }),
+  async (req, res) => res.json({ imported: await importSeniors(db, req.body) }));
+app.post('/api/admin/import/cases', admin, express.text({ type: '*/*', limit: '5mb' }),
+  async (req, res) => res.json({ imported: await importCases(db, req.body) }));
+
 // Serve the built React app (used when deployed)
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.static(path.join(__dirname, '../client/dist')));
 
+// Any error in a route returns a message instead of crashing the server
+app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'Server error.' }); });
+
 const PORT = process.env.PORT || 4000;
+try { await db.query(SCHEMA); console.log('Database tables ready'); } catch (e) { console.error('Schema setup failed:', e.message); }
 app.listen(PORT, () => console.log(`API running on port ${PORT}`));
