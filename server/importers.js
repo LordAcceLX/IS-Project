@@ -3,7 +3,12 @@ import { clean } from './aliases.js';
 
 const rows = (csv) => parse(csv, { columns: true, skip_empty_lines: true, bom: true });
 // Finds a column by the start of its question text
-const get = (r, start) => (r[Object.keys(r).find((k) => k.trim().toLowerCase().startsWith(start.toLowerCase()))] || '').trim();
+const get = (r, start) => {
+  const v = (r[Object.keys(r).find((k) => k.trim().toLowerCase().startsWith(start.toLowerCase()))] || '').trim();
+  return /^(none|n\/a|na|nil|-)$/i.test(v) ? '' : v;
+};
+// Some people typed months in the years box (e.g. 22, 54): anything above 15 is treated as months
+const years = (v) => { const y = parseFloat(v) || 0; return y > 15 ? Math.round((y / 12) * 10) / 10 : y; };
 
 // All-or-nothing: if anything fails, the old data stays untouched
 async function replaceAll(db, table, inserts) {
@@ -24,7 +29,7 @@ export function importSeniors(db, csv) {
     return [`INSERT INTO seniors (name,batch,premba_domain,premba_company,premba_years,intern_company,intern_role,mentoring,linkedin_url)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [get(r, 'Full Name'), get(r, 'PGP Batch'), get(r, 'Pre-MBA Work Experience Domain'),
-       clean(get(r, 'Pre-MBA Work Experience - Company')), parseFloat(get(r, 'Total Years')) || 0,
+       clean(get(r, 'Pre-MBA Work Experience - Company')), years(get(r, 'Total Years')),
        clean(get(r, 'Summer Internship - Company')), get(r, 'Summer Internship - Job Role'),
        m.startsWith('yes') ? 'Yes' : m.startsWith('no') ? 'No' : 'Maybe', get(r, 'LinkedIn')]];
   });

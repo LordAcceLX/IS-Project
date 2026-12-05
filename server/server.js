@@ -91,19 +91,20 @@ app.get('/api/seniors/recommended', auth, async (req, res) => {
   const p = (await db.query('SELECT target_companies, preferred_roles FROM profiles WHERE user_id=$1', [req.user.id])).rows[0] || {};
   const targets = (p.target_companies || []).map((c) => clean(c).toLowerCase());
   const roles = (p.preferred_roles || []).map((r) => r.toLowerCase());
+  const hasT = (c) => { const x = (c || '').toLowerCase(); return x.length > 2 && targets.some((t) => t.length > 2 && (x.includes(t) || t.includes(x))); };
   if (!targets.length && !roles.length) return res.json({ empty: true, rows: [] });
   const { rows } = await db.query(
     `SELECT id,name,batch,premba_domain,premba_company,premba_years,intern_company,intern_role,mentoring,linkedin_url
      FROM seniors WHERE mentoring <> 'No'`);
   const scored = rows.map((s) => {
     let score = 0; const why = [];
-    if (s.intern_company && targets.includes(s.intern_company.toLowerCase())) {
+    if (hasT(s.intern_company)) {
       score += 3; why.push(`Interned at ${s.intern_company}, one of your target companies`);
     }
     const role = (s.intern_role || '').toLowerCase();
     const hit = roles.find((r) => role && (role.includes(r) || r.includes(role)));
     if (hit) { score += 2; why.push(`Internship role (${s.intern_role}) matches your interest in ${hit}`); }
-    if (s.premba_company && targets.includes(s.premba_company.toLowerCase())) {
+    if (hasT(s.premba_company)) {
       score += 1; why.push(`Worked at ${s.premba_company} before the MBA`);
     }
     return { ...s, score, why };
@@ -124,7 +125,7 @@ app.get('/api/seniors', auth, async (req, res) => {
        AND ($2 = '' OR premba_domain = $2)
        AND ($3 = '' OR intern_company ILIKE $4 OR premba_company ILIKE $4)
        AND ($5 = '' OR intern_role ILIKE $6)
-       AND ($7 = '' OR name ILIKE $8 OR intern_company ILIKE $8 OR intern_role ILIKE $8 OR premba_company ILIKE $8)
+       AND ($7 = '' OR name ILIKE $8)
      ORDER BY name`,
     [batch, domain, company, like(company), role, like(role), q, like(q)]);
   res.json(rows);

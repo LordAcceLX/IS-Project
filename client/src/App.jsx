@@ -19,6 +19,22 @@ const TONES = ['#1b2a49', '#e07a1f', '#2f7d6d', '#7a4fa3', '#b5483a'];
 const tone = (n) => TONES[[...(n || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length];
 const Chip = ({ kind = '', children }) => <span className={'chip ' + kind}>{children}</span>;
 
+function useTheme() {
+  const [t, setT] = useState(() => localStorage.theme || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  useEffect(() => { document.documentElement.dataset.theme = t; localStorage.theme = t; }, [t]);
+  return { t, toggle: () => setT(t === 'dark' ? 'light' : 'dark') };
+}
+const ThemeBtn = ({ theme }) => (
+  <button className="theme" onClick={theme.toggle} aria-label="Switch light or dark mode" title="Switch light or dark mode">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {theme.t === 'dark'
+        ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>
+        : <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />}
+    </svg>
+  </button>
+);
+
+
 function Head({ title, sub }) {
   return <div><h1>{title}</h1><p className="sub">{sub}</p></div>;
 }
@@ -45,7 +61,7 @@ function SeniorCard({ s }) {
   );
 }
 
-function AuthForm({ onDone }) {
+function AuthForm({ onDone, theme }) {
   const [mode, setMode] = useState('login');
   const [f, setF] = useState({});
   const [err, setErr] = useState('');
@@ -59,6 +75,7 @@ function AuthForm({ onDone }) {
   };
   return (
     <div className="auth">
+      <div className="auth-theme"><ThemeBtn theme={theme} /></div>
       <div className="card stack">
         <div className="brand"><span className="mark">SC</span>Senior Connect</div>
         <p className="muted" style={{ margin: 0 }}>Find seniors who have been where you want to go.</p>
@@ -121,8 +138,8 @@ function Seniors() {
       )}
       <h2>Everyone</h2>
       <div className="filters">
-        <input placeholder="Search name, company, role" value={f.q} onChange={set('q')} />
-        <input placeholder="Company (e.g. ITC)" value={f.company} onChange={set('company')} />
+        <input placeholder="Search by name" value={f.q} onChange={set('q')} />
+        <input placeholder="Company (internship or previous)" value={f.company} onChange={set('company')} />
         <input placeholder="Internship role" value={f.role} onChange={set('role')} />
         <select value={f.batch} onChange={set('batch')}>
           <option value="">All batches</option>{opts.batches.map((b) => <option key={b}>{b}</option>)}
@@ -222,16 +239,18 @@ function Profile() {
 }
 
 export default function App() {
+  const theme = useTheme();
   const [loggedIn, setLoggedIn] = useState(!!localStorage.token);
   const [tab, setTab] = useState('find');
   const logout = () => { localStorage.removeItem('token'); setLoggedIn(false); };
-  if (!loggedIn) return <AuthForm onDone={() => setLoggedIn(true)} />;
+  if (!loggedIn) return <AuthForm onDone={() => setLoggedIn(true)} theme={theme} />;
   const tabs = [['find', 'Find seniors'], ['cases', 'Case winners'], ['me', 'My profile']];
   return (
     <>
       <header className="top"><div className="top-in">
         <div className="brand"><span className="mark">SC</span>Senior Connect</div>
         <nav className="nav">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</nav>
+        <ThemeBtn theme={theme} />
         <button className="logout" onClick={logout}>Log out</button>
       </div></header>
       <main className="wrap">{tab === 'find' ? <Seniors /> : tab === 'cases' ? <Cases /> : <Profile />}</main>
