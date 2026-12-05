@@ -17,4 +17,7 @@ CREATE TABLE IF NOT EXISTS seniors (
 CREATE TABLE IF NOT EXISTS case_wins (
   id SERIAL PRIMARY KEY, competition TEXT NOT NULL, organiser TEXT, year INT, position TEXT,
   team_members TEXT, approach TEXT, link TEXT);
+ALTER TABLE case_wins ADD COLUMN IF NOT EXISTS stage TEXT;
+CREATE TABLE IF NOT EXISTS saved_seniors (
+  user_id INT REFERENCES users(id) ON DELETE CASCADE, senior_key TEXT NOT NULL, PRIMARY KEY (user_id, senior_key));
 `;

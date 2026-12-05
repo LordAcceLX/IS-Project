@@ -39,9 +39,12 @@ function Head({ title, sub }) {
   return <div><h1>{title}</h1><p className="sub">{sub}</p></div>;
 }
 
-function SeniorCard({ s }) {
+function SeniorCard({ s, saved, onSave }) {
   return (
     <div className="card senior">
+      <button className={'star' + (saved ? ' on' : '')} onClick={() => onSave(s)} aria-label={saved ? 'Remove from saved' : 'Save senior'} title={saved ? 'Remove from saved' : 'Save for later'}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill={saved ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z" /></svg>
+      </button>
       <div className="avatar" style={{ background: tone(s.name) }}>{initials(s.name)}</div>
       <div className="body">
         <div className="name">{s.name} <span className="muted small">{s.batch}</span></div>
@@ -108,7 +111,7 @@ function ListField({ label, value, onChange }) {
 }
 
 const NO_FILTERS = { q: '', batch: '', domain: '', company: '', role: '' };
-function Seniors() {
+function Seniors({ saved, onSave }) {
   const [f, setF] = useState(NO_FILTERS);
   const [opts, setOpts] = useState({ batches: [], domains: [] });
   const [rows, setRows] = useState([]);
@@ -133,7 +136,7 @@ function Seniors() {
           <h2>Recommended for you</h2>
           {rec.empty && <p className="muted" style={{ margin: 0 }}>Add your target companies and preferred roles in <b>My profile</b> to get matches.</p>}
           {!rec.empty && rec.rows.length === 0 && <p className="muted" style={{ margin: 0 }}>No seniors match your targets yet. Try broader roles or more companies.</p>}
-          <div className="grid">{rec.rows.map((s) => <SeniorCard key={s.id} s={s} />)}</div>
+          <div className="grid">{rec.rows.map((s) => <SeniorCard key={s.id} s={s} saved={saved.has(skey(s))} onSave={onSave} />)}</div>
         </div>
       )}
       <h2>Everyone</h2>
@@ -151,17 +154,71 @@ function Seniors() {
       </div>
       {err && <p className="err">{err}</p>}
       <div className="count">{rows.length} senior{rows.length === 1 ? '' : 's'} found</div>
-      <div className="grid">{rows.map((s) => <SeniorCard key={s.id} s={s} />)}</div>
+      <div className="grid">{rows.map((s) => <SeniorCard key={s.id} s={s} saved={saved.has(skey(s))} onSave={onSave} />)}</div>
       {rows.length === 0 && !err && <div className="empty">No one matches those filters. Try clearing one.</div>}
     </div>
   );
 }
 
+const skey = (s) => `${s.name}|${s.batch || ''}`.toLowerCase();
+
+function Saved({ saved, onSave }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => { call('/saved').then(setRows).catch(() => setRows([])); }, []);
+  const shown = (rows || []).filter((s) => saved.has(skey(s)));
+  return (
+    <div>
+      <Head title="Saved seniors" sub="Your shortlist. Tap the star on any card to add or remove someone." />
+      <div className="grid" style={{ marginTop: 18 }}>{shown.map((s) => <SeniorCard key={s.id} s={s} saved onSave={onSave} />)}</div>
+      {rows && shown.length === 0 && <div className="empty">Nobody saved yet. Tap the star on a senior to shortlist them.</div>}
+    </div>
+  );
+}
+
+function Bars({ title, rows }) {
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  return (
+    <div className="card">
+      <h3>{title}</h3>
+      {rows.length === 0 && <p className="muted small">No data yet.</p>}
+      {rows.map((r) => (
+        <div key={r.label} className="bar-row">
+          <div className="bar-label">{r.label}</div>
+          <div className="bar-track"><div className="bar-fill" style={{ width: (r.n / max) * 100 + '%' }} /></div>
+          <div className="bar-n">{r.n}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Insights() {
+  const [d, setD] = useState(null);
+  useEffect(() => { call('/insights').then(setD).catch(() => {}); }, []);
+  if (!d) return <p className="muted">Loading…</p>;
+  return (
+    <div>
+      <Head title="Placement insights" sub="What the senior data says, at a glance." />
+      <div className="stats">
+        <div className="card stat"><b>{d.total}</b><span>seniors listed</span></div>
+        <div className="card stat"><b>{d.companies_count}</b><span>internship companies</span></div>
+        <div className="card stat"><b>{d.domains.length}</b><span>pre-MBA domains</span></div>
+      </div>
+      <div className="grid" style={{ marginTop: 12 }}>
+        <Bars title="Where seniors interned (top 10)" rows={d.companies} />
+        <Bars title="Pre-MBA backgrounds" rows={d.domains} />
+        <Bars title="By batch" rows={d.batches} />
+      </div>
+    </div>
+  );
+}
+
 function Cases() {
-  const [f, setF] = useState({ q: '', year: '' });
+  const [f, setF] = useState({ q: '', year: '', stage: '' });
   const [years, setYears] = useState([]);
+  const [stages, setStages] = useState([]);
   const [rows, setRows] = useState([]);
-  useEffect(() => { call('/cases/options').then((d) => setYears(d.years)).catch(() => {}); }, []);
+  useEffect(() => { call('/cases/options').then((d) => { setYears(d.years); setStages(d.stages || []); }).catch(() => {}); }, []);
   useEffect(() => {
     const t = setTimeout(() => { call('/cases?' + new URLSearchParams(f)).then(setRows).catch(() => {}); }, 300);
     return () => clearTimeout(t);
@@ -174,6 +231,7 @@ function Cases() {
         <select value={f.year} onChange={(e) => setF({ ...f, year: e.target.value })}>
           <option value="">All years</option>{years.map((y) => <option key={y}>{y}</option>)}
         </select>
+        {stages.length > 0 && <select value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value })}><option value="">Any round</option>{stages.map((x) => <option key={x}>{x}</option>)}</select>}
       </div>
       <div className="count">{rows.length} result{rows.length === 1 ? '' : 's'}</div>
       <div className="grid">
@@ -183,6 +241,7 @@ function Cases() {
             <div className="chips">
               {c.year && <Chip>{c.year}</Chip>}
               {c.position && <Chip kind={/winner/i.test(c.position) ? 'win' : ''}>{c.position}</Chip>}
+              {c.stage && <Chip kind="accent">Reached: {c.stage}</Chip>}
               {c.organiser && <Chip>{c.organiser}</Chip>}
             </div>
             {c.team_members && <div className="small"><b>Team:</b> {c.team_members}</div>}
@@ -242,9 +301,18 @@ export default function App() {
   const theme = useTheme();
   const [loggedIn, setLoggedIn] = useState(!!localStorage.token);
   const [tab, setTab] = useState('find');
+  const [saved, setSaved] = useState(new Set());
+  useEffect(() => { if (loggedIn) call('/saved/keys').then((k) => setSaved(new Set(k))).catch(() => {}); }, [loggedIn]);
+  const onSave = async (s) => {
+    const key = skey(s);
+    try {
+      const r = await call('/saved', 'POST', { key });
+      setSaved((p) => { const n = new Set(p); if (r.saved) n.add(key); else n.delete(key); return n; });
+    } catch { /* ignore */ }
+  };
   const logout = () => { localStorage.removeItem('token'); setLoggedIn(false); };
   if (!loggedIn) return <AuthForm onDone={() => setLoggedIn(true)} theme={theme} />;
-  const tabs = [['find', 'Find seniors'], ['cases', 'Case winners'], ['me', 'My profile']];
+  const tabs = [['find', 'Seniors'], ['saved', 'Saved'], ['cases', 'Cases'], ['insights', 'Insights'], ['me', 'Profile']];
   return (
     <>
       <header className="top"><div className="top-in">
@@ -253,7 +321,7 @@ export default function App() {
         <ThemeBtn theme={theme} />
         <button className="logout" onClick={logout}>Log out</button>
       </div></header>
-      <main className="wrap">{tab === 'find' ? <Seniors /> : tab === 'cases' ? <Cases /> : <Profile />}</main>
+      <main className="wrap">{tab === 'find' ? <Seniors saved={saved} onSave={onSave} /> : tab === 'saved' ? <Saved saved={saved} onSave={onSave} /> : tab === 'cases' ? <Cases /> : tab === 'insights' ? <Insights /> : <Profile />}</main>
     </>
   );
 }

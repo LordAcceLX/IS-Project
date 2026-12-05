@@ -134,15 +134,17 @@ app.get('/api/seniors', auth, async (req, res) => {
 // CASE COMPETITION WINNERS
 app.get('/api/cases/options', auth, async (req, res) => {
   const y = await db.query('SELECT DISTINCT year FROM case_wins WHERE year IS NOT NULL ORDER BY year DESC');
-  res.json({ years: y.rows.map((r) => r.year) });
+  const st = await db.query("SELECT DISTINCT stage FROM case_wins WHERE stage <> '' ORDER BY stage");
+  res.json({ years: y.rows.map((r) => r.year), stages: st.rows.map((r) => r.stage) });
 });
 app.get('/api/cases', auth, async (req, res) => {
-  const { q = '', year = '' } = req.query;
+  const { q = '', year = '', stage = '' } = req.query;
   const { rows } = await db.query(
     `SELECT * FROM case_wins
      WHERE ($1 = '' OR year::text = $1)
        AND ($2 = '' OR competition ILIKE $3 OR organiser ILIKE $3 OR team_members ILIKE $3)
-     ORDER BY year DESC NULLS LAST, competition`, [year, q, `%${q}%`]);
+       AND ($4 = '' OR stage = $4)
+     ORDER BY year DESC NULLS LAST, competition`, [year, q, `%${q}%`, stage]);
   res.json(rows);
 });
 
@@ -154,6 +156,37 @@ app.post('/api/admin/import/seniors', admin, express.text({ type: '*/*', limit: 
   async (req, res) => res.json({ imported: await importSeniors(db, req.body) }));
 app.post('/api/admin/import/cases', admin, express.text({ type: '*/*', limit: '5mb' }),
   async (req, res) => res.json({ imported: await importCases(db, req.body) }));
+
+// SAVED (shortlisted) SENIORS. Saved by name+batch so a re-import keeps them.
+app.get('/api/saved/keys', auth, async (req, res) => {
+  const { rows } = await db.query('SELECT senior_key FROM saved_seniors WHERE user_id=$1', [req.user.id]);
+  res.json(rows.map((r) => r.senior_key));
+});
+app.get('/api/saved', auth, async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT s.id,s.name,s.batch,s.premba_domain,s.premba_company,s.premba_years,s.intern_company,s.intern_role,s.mentoring,s.linkedin_url
+     FROM seniors s JOIN saved_seniors v ON v.senior_key = lower(s.name || '|' || coalesce(s.batch, ''))
+     WHERE v.user_id = $1 AND s.mentoring <> 'No' ORDER BY s.name`, [req.user.id]);
+  res.json(rows);
+});
+app.post('/api/saved', auth, async (req, res) => {
+  const key = String(req.body.key || '').toLowerCase();
+  if (!key) return res.status(400).json({ error: 'Missing key.' });
+  const del = await db.query('DELETE FROM saved_seniors WHERE user_id=$1 AND senior_key=$2', [req.user.id, key]);
+  if (del.rowCount === 0) await db.query('INSERT INTO saved_seniors (user_id,senior_key) VALUES ($1,$2)', [req.user.id, key]);
+  res.json({ saved: del.rowCount === 0 });
+});
+
+// PLACEMENT INSIGHTS (counts only, seniors who said No are left out)
+app.get('/api/insights', auth, async (req, res) => {
+  const q = async (sql) => (await db.query(sql)).rows;
+  const base = "mentoring <> 'No'";
+  const group = (col) => q(`SELECT ${col} AS label, count(*)::int AS n FROM seniors WHERE ${base} AND coalesce(${col}, '') <> '' GROUP BY ${col} ORDER BY n DESC, label`);
+  const [total] = await q(`SELECT count(*)::int AS n FROM seniors WHERE ${base}`);
+  const [cc] = await q(`SELECT count(DISTINCT intern_company)::int AS n FROM seniors WHERE ${base} AND coalesce(intern_company, '') <> ''`);
+  res.json({ total: total.n, companies_count: cc.n,
+    companies: (await group('intern_company')).slice(0, 10), domains: await group('premba_domain'), batches: await group('batch') });
+});
 
 // Serve the built React app (used when deployed)
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

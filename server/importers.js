@@ -38,8 +38,8 @@ export function importSeniors(db, csv) {
 
 export function importCases(db, csv) {
   const inserts = rows(csv).filter((r) => get(r, 'Competition')).map((r) => [
-    `INSERT INTO case_wins (competition,organiser,year,position,team_members,approach,link) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [get(r, 'Competition'), get(r, 'Organi'), parseInt(get(r, 'Year')) || null, get(r, 'Position'),
+    `INSERT INTO case_wins (competition,organiser,year,position,stage,team_members,approach,link) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [get(r, 'Competition'), get(r, 'Organi'), parseInt(get(r, 'Year')) || null, get(r, 'Position'), get(r, 'Round') || get(r, 'Stage'),
      get(r, 'Team'), get(r, 'Approach'), get(r, 'Link')]]);
   return replaceAll(db, 'case_wins', inserts);
 }
