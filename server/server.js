@@ -5,6 +5,9 @@ import cors from 'cors';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
+import crypto from 'crypto';
+import { sendMail } from './mailer.js';
+import { syncAll, maybeNotify } from './sync.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { clean } from './aliases.js';
@@ -56,19 +59,20 @@ app.post('/api/login', async (req, res) => {
 // MY PROFILE
 app.get('/api/profile', auth, async (req, res) => {
   const id = req.user.id;
-  const u = await db.query('SELECT name,email,role,batch FROM users WHERE id=$1', [id]);
+  const u = await db.query('SELECT name,email,role,batch,notify FROM users WHERE id=$1', [id]);
   const p = await db.query('SELECT * FROM profiles WHERE user_id=$1', [id]);
   const x = await db.query('SELECT kind,company,role,months FROM experiences WHERE user_id=$1', [id]);
   res.json({ ...u.rows[0], ...p.rows[0], experiences: x.rows });
 });
 
 app.put('/api/profile', auth, async (req, res) => {
-  const { target_companies = [], preferred_roles = [], skills = [], bio = '', experiences = [] } = req.body;
+  const { target_companies = [], preferred_roles = [], skills = [], bio = '', experiences = [], notify = false } = req.body;
   const id = req.user.id, c = await db.connect();
   try {
     await c.query('BEGIN');
     await c.query(`UPDATE profiles SET target_companies=$2, preferred_roles=$3, skills=$4, bio=$5
                    WHERE user_id=$1`, [id, target_companies, preferred_roles, skills, bio]);
+    await c.query('UPDATE users SET notify=$2 WHERE id=$1', [id, !!notify]);
     await c.query('DELETE FROM experiences WHERE user_id=$1', [id]);
     for (const e of experiences)
       await c.query('INSERT INTO experiences (user_id,kind,company,role,months) VALUES ($1,$2,$3,$4,$5)',
@@ -153,9 +157,9 @@ const admin = (req, res, next) =>
   process.env.ADMIN_KEY && req.headers['x-admin-key'] === process.env.ADMIN_KEY
     ? next() : res.status(403).json({ error: 'Forbidden' });
 app.post('/api/admin/import/seniors', admin, express.text({ type: '*/*', limit: '5mb' }),
-  async (req, res) => res.json({ imported: await importSeniors(db, req.body) }));
+  async (req, res) => { const n = await importSeniors(db, req.body); await maybeNotify(db).catch(console.error); res.json({ imported: n }); });
 app.post('/api/admin/import/cases', admin, express.text({ type: '*/*', limit: '5mb' }),
-  async (req, res) => res.json({ imported: await importCases(db, req.body) }));
+  async (req, res) => { const n = await importCases(db, req.body); await maybeNotify(db).catch(console.error); res.json({ imported: n }); });
 
 // SAVED (shortlisted) SENIORS. Saved by name+batch so a re-import keeps them.
 app.get('/api/saved/keys', auth, async (req, res) => {
@@ -188,6 +192,36 @@ app.get('/api/insights', auth, async (req, res) => {
     companies: (await group('intern_company')).slice(0, 10), domains: await group('premba_domain'), batches: await group('batch') });
 });
 
+// FORGOT / RESET PASSWORD (link emailed, valid 30 minutes, works once)
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+app.post('/api/forgot', async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const generic = { ok: true, message: 'If that email is registered, a reset link is on its way. Check your spam folder too.' };
+  const u = (await db.query('SELECT id FROM users WHERE email=$1', [email])).rows[0];
+  if (!u) return res.json(generic);
+  const recent = await db.query(`SELECT 1 FROM password_resets WHERE user_id=$1 AND created_at > NOW() - INTERVAL '1 minute'`, [u.id]);
+  if (recent.rowCount) return res.json(generic);
+  const token = crypto.randomBytes(32).toString('hex');
+  await db.query(`INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 minutes')`, [sha(token), u.id]);
+  const base = (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
+  try {
+    await sendMail({ to: email, subject: 'Reset your Senior Connect password',
+      text: `Someone asked to reset the password for this email on Senior Connect.\n\nChoose a new password here (the link works once and expires in 30 minutes):\n${base}/#reset=${token}\n\nIf this wasn't you, ignore this email and your password stays the same.` });
+  } catch (e) { console.error(e.message); }
+  res.json(generic);
+});
+app.post('/api/reset', async (req, res) => {
+  const { token = '', password = '' } = req.body;
+  if (password.length < 8) return res.status(400).json({ error: 'Password needs 8+ characters.' });
+  const r = (await db.query(`SELECT user_id FROM password_resets WHERE token_hash=$1 AND used=false AND expires_at > NOW()`, [sha(String(token))])).rows[0];
+  if (!r) return res.status(400).json({ error: 'This reset link is invalid or has expired. Please request a new one.' });
+  await db.query('UPDATE users SET password_hash=$2 WHERE id=$1', [r.user_id, await bcrypt.hash(password, 10)]);
+  await db.query('DELETE FROM password_resets WHERE user_id=$1', [r.user_id]);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/sync', admin, async (req, res) => { await syncAll(db); res.json({ ok: true }); });
+
 // Serve the built React app (used when deployed)
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.static(path.join(__dirname, '../client/dist')));
@@ -198,3 +232,10 @@ app.use((err, req, res, next) => { console.error(err); res.status(500).json({ er
 const PORT = process.env.PORT || 4000;
 try { await db.query(SCHEMA); console.log('Database tables ready'); } catch (e) { console.error('Schema setup failed:', e.message); }
 app.listen(PORT, () => console.log(`API running on port ${PORT}`));
+
+// Optional: keep data in step with the published Google Sheets (needs SENIORS_CSV_URL / CASES_CSV_URL)
+if (process.env.SENIORS_CSV_URL || process.env.CASES_CSV_URL) {
+  const run = () => syncAll(db).catch((e) => console.error('Sync error:', e.message));
+  run();
+  setInterval(run, Math.max(1, Number(process.env.SYNC_MINUTES) || 10) * 60 * 1000);
+}

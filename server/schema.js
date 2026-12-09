@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS case_wins (
   id SERIAL PRIMARY KEY, competition TEXT NOT NULL, organiser TEXT, year INT, position TEXT,
   team_members TEXT, approach TEXT, link TEXT);
 ALTER TABLE case_wins ADD COLUMN IF NOT EXISTS stage TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify BOOLEAN DEFAULT false;
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY, user_id INT REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMP NOT NULL, used BOOLEAN DEFAULT false, created_at TIMESTAMP DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS saved_seniors (
   user_id INT REFERENCES users(id) ON DELETE CASCADE, senior_key TEXT NOT NULL, PRIMARY KEY (user_id, senior_key));
 `;
