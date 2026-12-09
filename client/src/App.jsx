@@ -64,36 +64,61 @@ function SeniorCard({ s, saved, onSave }) {
   );
 }
 
-function AuthForm({ onDone, theme }) {
-  const [mode, setMode] = useState('login');
+function AuthForm({ theme, onDone, resetting, onResetDone }) {
+  const token = (/^#reset=(.+)$/.exec(window.location.hash) || [])[1];
+  const [mode, setMode] = useState(resetting && token ? 'reset' : 'login');
   const [f, setF] = useState({});
   const [err, setErr] = useState('');
+  const [info, setInfo] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const go = (m) => { setErr(''); setInfo(''); setMode(m); };
   const submit = async () => {
+    setErr(''); setInfo('');
     try {
-      const d = await call(mode === 'login' ? '/login' : '/register', 'POST', f);
-      localStorage.token = d.token;
-      onDone();
+      if (mode === 'forgot') {
+        const d = await call('/forgot', 'POST', { email: f.email });
+        setInfo(d.message);
+      } else if (mode === 'reset') {
+        if (f.password !== f.password2) return setErr('The two passwords do not match.');
+        await call('/reset', 'POST', { token, password: f.password });
+        window.history.replaceState(null, '', window.location.pathname);
+        setF({}); setMode('login'); setInfo('Password updated. Log in with your new password.'); onResetDone();
+      } else {
+        const d = await call(mode === 'login' ? '/login' : '/register', 'POST', f);
+        localStorage.token = d.token;
+        onDone();
+      }
     } catch (e) { setErr(e.message); }
   };
+  const titles = { login: 'Welcome back', register: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password' };
+  const labels = { login: 'Log in', register: 'Sign up', forgot: 'Send reset link', reset: 'Update password' };
   return (
     <div className="auth">
       <div className="auth-theme"><ThemeBtn theme={theme} /></div>
       <div className="card stack">
         <div className="brand"><span className="mark">SC</span>Senior Connect</div>
         <p className="muted" style={{ margin: 0 }}>Find seniors who have been where you want to go.</p>
-        <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
+        <h2>{titles[mode]}</h2>
         {mode === 'register' && <>
           <input placeholder="Full name" onChange={set('name')} />
           <input placeholder="Batch (e.g. PGP 2026-28)" onChange={set('batch')} />
         </>}
-        <input placeholder="College email" onChange={set('email')} />
-        <input type="password" placeholder="Password (8+ characters)" onChange={set('password')} />
+        {mode !== 'reset' && <input placeholder="College email" value={f.email || ''} onChange={set('email')} />}
+        {(mode === 'login' || mode === 'register') && <input type="password" placeholder="Password (8+ characters)" onChange={set('password')} />}
+        {mode === 'reset' && <>
+          <input type="password" placeholder="New password (8+ characters)" onChange={set('password')} />
+          <input type="password" placeholder="Repeat new password" onChange={set('password2')} />
+        </>}
         {err && <p className="err">{err}</p>}
-        <button className="btn navy" style={{ width: '100%' }} onClick={submit}>{mode === 'login' ? 'Log in' : 'Sign up'}</button>
-        <button className="btn plain" style={{ width: '100%' }} onClick={() => { setErr(''); setMode(mode === 'login' ? 'register' : 'login'); }}>
-          {mode === 'login' ? 'New here? Create an account' : 'Have an account? Log in'}
-        </button>
+        {info && <p className="info">{info}</p>}
+        <button className="btn navy" style={{ width: '100%' }} onClick={submit}>{labels[mode]}</button>
+        {mode === 'login' && <button className="btn plain" style={{ width: '100%' }} onClick={() => go('forgot')}>Forgot password?</button>}
+        {(mode === 'login' || mode === 'register') && (
+          <button className="btn plain" style={{ width: '100%' }} onClick={() => go(mode === 'login' ? 'register' : 'login')}>
+            {mode === 'login' ? 'New here? Create an account' : 'Have an account? Log in'}
+          </button>
+        )}
+        {(mode === 'forgot' || mode === 'reset') && <button className="btn plain" style={{ width: '100%' }} onClick={() => go('login')}>Back to log in</button>}
       </div>
     </div>
   );
@@ -275,6 +300,7 @@ function Profile() {
         <ListField label="Skills (comma separated)" value={p.skills} onChange={(v) => upd('skills', v)} />
         <label>Short bio</label>
         <textarea rows={3} value={p.bio || ''} onChange={(e) => upd('bio', e.target.value)} />
+        <label className="check"><input type="checkbox" checked={!!p.notify} onChange={(e) => upd('notify', e.target.checked)} />Email me when new seniors or case winners are added</label>
         <h3 style={{ marginTop: 22 }}>Work and internship experience</h3>
         {p.experiences.map((e, i) => (
           <div key={i} className="exp">
@@ -301,6 +327,7 @@ export default function App() {
   const theme = useTheme();
   const [loggedIn, setLoggedIn] = useState(!!localStorage.token);
   const [tab, setTab] = useState('find');
+  const [resetting, setResetting] = useState(() => /^#reset=/.test(window.location.hash));
   const [saved, setSaved] = useState(new Set());
   useEffect(() => { if (loggedIn) call('/saved/keys').then((k) => setSaved(new Set(k))).catch(() => {}); }, [loggedIn]);
   const onSave = async (s) => {
@@ -311,7 +338,7 @@ export default function App() {
     } catch { /* ignore */ }
   };
   const logout = () => { localStorage.removeItem('token'); setLoggedIn(false); };
-  if (!loggedIn) return <AuthForm onDone={() => setLoggedIn(true)} theme={theme} />;
+  if (!loggedIn || resetting) return <AuthForm onDone={() => setLoggedIn(true)} theme={theme} resetting={resetting} onResetDone={() => { setResetting(false); logout(); }} />;
   const tabs = [['find', 'Seniors'], ['saved', 'Saved'], ['cases', 'Cases'], ['insights', 'Insights'], ['me', 'Profile']];
   return (
     <>
